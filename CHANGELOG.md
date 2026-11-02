@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.21
+- Looking at a chest the first time no longer writes nine "LiberationSans SDF Font Asset was not found" warnings to the log.
+
 ## 1.5.20
 - The status effect names moved to [PotatoRunes](https://thunderstore.io/c/valheim/p/Potato_Tweaks/PotatoRunes/), which shows them and the time left on each icon in the runic font. Its "Status effect names" setting can hide them again, as here before, or show the game's own.
 - Combat health bars: your tamed animals' names and health bars no longer show through the walls of buildings. Enemies hunting you and animals you're taming still do.

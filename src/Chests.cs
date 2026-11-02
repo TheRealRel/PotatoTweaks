@@ -266,7 +266,11 @@ namespace PotatoTweaks
 
             private static TextMeshProUGUI Label(TextMeshProUGUI like, Transform parent, float fontSize, TextAlignmentOptions alignment)
             {
-                var label = new GameObject("Text", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+                // Made switched off so the text's Awake runs after the font is set (an active object
+                // runs it inside AddComponent, finds no font and logs "LiberationSans SDF ... not found").
+                var go = new GameObject("Text", typeof(RectTransform));
+                go.SetActive(false);
+                var label = go.AddComponent<TextMeshProUGUI>();
                 label.transform.SetParent(parent, false);
                 label.font = like.font;
                 label.fontSharedMaterial = like.fontSharedMaterial;
@@ -276,6 +280,7 @@ namespace PotatoTweaks
                 label.alignment = alignment;
                 label.color = Color.white;
                 label.raycastTarget = false;
+                go.SetActive(true);
                 return label;
             }
         }
