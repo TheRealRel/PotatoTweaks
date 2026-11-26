@@ -325,8 +325,14 @@ namespace PotatoTweaks
             ensureBuilt = AccessTools.MethodDelegate<Action>(AccessTools.Method(index, "EnsureBuilt"));
             check = AccessTools.MethodDelegate<CandidateCheck>(AccessTools.Method(index, "TryCandidate"));
             band = AccessTools.MethodDelegate<BandLookup>(AccessTools.Method(cache, "GetRadiusBand"));
-            epicLootSearch = AccessTools.MethodDelegate<Func<Heightmap.Biome, AdventureSaveData, Action<bool, Vector3>, IEnumerator>>(
-                AccessTools.Method(cache, "TryGetBiomePoint"));
+            // Epic Loot 0.16.0 dropped the save data argument; 0.15 takes it.
+            var search = AccessTools.Method(cache, "TryGetBiomePoint");
+            if (search != null && search.GetParameters().Length == 2)
+            {
+                var withoutSave = AccessTools.MethodDelegate<Func<Heightmap.Biome, Action<bool, Vector3>, IEnumerator>>(search);
+                epicLootSearch = (biome, saveData, onComplete) => withoutSave(biome, onComplete);
+            }
+            else epicLootSearch = AccessTools.MethodDelegate<Func<Heightmap.Biome, AdventureSaveData, Action<bool, Vector3>, IEnumerator>>(search);
             spawn = AccessTools.MethodDelegate<Action<BountyInfo, Vector3, Vector3>>(
                 AccessTools.Method(typeof(BountiesAdventureFeature), "SpawnBountyInitilizer"));
             var harmony = Plugin.HarmonyInstance;

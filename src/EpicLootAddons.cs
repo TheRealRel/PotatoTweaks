@@ -385,16 +385,40 @@ namespace PotatoTweaks
     // ------------------------------------------------------------------ shardstones and effect clashes
     // A shardstone's effect is refused when the item already has an effect it normally excludes (a damage shard on a weapon
     // with a damage enchantment). Skip that exclusion check for shardstones only; runestones, enchanting and loot keep it.
+    // Epic Loot 0.16.0 gave the check a tenth argument (the effect types in the item's other sockets) and moved its call from
+    // CanSocket and CanCoexist into one shared CheckEffectRequirements. Both versions are handled; the check is called through
+    // a delegate so that the build never binds to an overload the installed Epic Loot doesn't have.
     [HarmonyPatch]
     internal static class ShardClashes
     {
-        private static readonly MethodInfo Check = AccessTools.Method(typeof(MagicItemEffectRequirements), nameof(MagicItemEffectRequirements.CheckRequirements),
-            new[] { typeof(ItemDrop.ItemData), typeof(MagicItem), typeof(RequirementFailure).MakeByRefType(), typeof(string).MakeByRefType(),
-                typeof(string), typeof(bool), typeof(bool), typeof(bool), typeof(bool) });
+        private static readonly Type[] OldArguments =
+        {
+            typeof(ItemDrop.ItemData), typeof(MagicItem), typeof(RequirementFailure).MakeByRefType(), typeof(string).MakeByRefType(),
+            typeof(string), typeof(bool), typeof(bool), typeof(bool), typeof(bool),
+        };
+        // Plain reflection rather than AccessTools: only one of the two exists, and AccessTools warns in the log about the other.
+        private const BindingFlags Members = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+        private static readonly MethodInfo OldCheck = typeof(MagicItemEffectRequirements).GetMethod(nameof(MagicItemEffectRequirements.CheckRequirements),
+            Members, null, OldArguments, null);
+        private static readonly MethodInfo NewCheck = typeof(MagicItemEffectRequirements).GetMethod(nameof(MagicItemEffectRequirements.CheckRequirements),
+            Members, null, OldArguments.Concat(new[] { typeof(ICollection<string>) }).ToArray(), null);
+
+        private delegate bool OldSignature(MagicItemEffectRequirements requirements, ItemDrop.ItemData item, MagicItem magicItem, out RequirementFailure failure,
+            out string conflict, string effectType, bool lootRoll, bool augmentRoll, bool runeRoll, bool itemTypeGating);
+        private delegate bool NewSignature(MagicItemEffectRequirements requirements, ItemDrop.ItemData item, MagicItem magicItem, out RequirementFailure failure,
+            out string conflict, string effectType, bool lootRoll, bool augmentRoll, bool runeRoll, bool itemTypeGating, ICollection<string> socketed);
+        private static OldSignature oldCheck;
+        private static NewSignature newCheck;
 
         private static IEnumerable<MethodBase> TargetMethods()
         {
             var manager = AccessTools.TypeByName("EpicLoot.ShardStones.ShardSocketManager");
+            var shared = manager.GetMethod("CheckEffectRequirements", Members);
+            if (shared != null)
+            {
+                yield return shared;
+                yield break;
+            }
             yield return AccessTools.Method(manager, "CanSocket");
             yield return AccessTools.Method(manager, "CanCoexist");
         }
@@ -404,28 +428,45 @@ namespace PotatoTweaks
             int found = 0;
             foreach (var instruction in instructions)
             {
-                if (instruction.Calls(Check))
+                string replacement = NewCheck != null && instruction.Calls(NewCheck) ? nameof(CheckForShardNew)
+                    : OldCheck != null && instruction.Calls(OldCheck) ? nameof(CheckForShard) : null;
+                if (replacement != null)
                 {
                     found++;
-                    yield return new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(ShardClashes), nameof(CheckForShard))).MoveLabelsFrom(instruction);
+                    yield return new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(ShardClashes), replacement)).MoveLabelsFrom(instruction);
                 }
                 else yield return instruction;
             }
             if (found == 0) throw new Exception("Epic Loot's socket check has changed");
         }
 
-        // The last argument (item type gating) is off exactly when the input is a shardstone rather than a runestone.
+        // The ninth argument (item type gating) is off exactly when the input is a shardstone rather than a runestone.
         private static bool CheckForShard(MagicItemEffectRequirements requirements, ItemDrop.ItemData item, MagicItem magicItem, out RequirementFailure failure,
             out string conflict, string effectType, bool lootRoll, bool augmentRoll, bool runeRoll, bool itemTypeGating)
         {
-            List<string> exclusive = null;
-            if (Plugin.ShardsIgnoreClashes.Value && !itemTypeGating && requirements.ExclusiveEffectTypes != null && requirements.ExclusiveEffectTypes.Count > 0)
-            {
-                exclusive = requirements.ExclusiveEffectTypes;
-                requirements.ExclusiveEffectTypes = new List<string>();
-            }
-            try { return requirements.CheckRequirements(item, magicItem, out failure, out conflict, effectType, lootRoll, augmentRoll, runeRoll, itemTypeGating); }
+            if (oldCheck == null) oldCheck = AccessTools.MethodDelegate<OldSignature>(OldCheck);
+            var exclusive = Suspend(requirements, itemTypeGating);
+            try { return oldCheck(requirements, item, magicItem, out failure, out conflict, effectType, lootRoll, augmentRoll, runeRoll, itemTypeGating); }
             finally { if (exclusive != null) requirements.ExclusiveEffectTypes = exclusive; }
+        }
+
+        private static bool CheckForShardNew(MagicItemEffectRequirements requirements, ItemDrop.ItemData item, MagicItem magicItem, out RequirementFailure failure,
+            out string conflict, string effectType, bool lootRoll, bool augmentRoll, bool runeRoll, bool itemTypeGating, ICollection<string> socketed)
+        {
+            if (newCheck == null) newCheck = AccessTools.MethodDelegate<NewSignature>(NewCheck);
+            var exclusive = Suspend(requirements, itemTypeGating);
+            try { return newCheck(requirements, item, magicItem, out failure, out conflict, effectType, lootRoll, augmentRoll, runeRoll, itemTypeGating, socketed); }
+            finally { if (exclusive != null) requirements.ExclusiveEffectTypes = exclusive; }
+        }
+
+        // For a shardstone, empty the effect's exclusion list for the length of the check; returns the list to put back.
+        private static List<string> Suspend(MagicItemEffectRequirements requirements, bool itemTypeGating)
+        {
+            if (!Plugin.ShardsIgnoreClashes.Value || itemTypeGating || requirements.ExclusiveEffectTypes == null || requirements.ExclusiveEffectTypes.Count == 0)
+                return null;
+            var exclusive = requirements.ExclusiveEffectTypes;
+            requirements.ExclusiveEffectTypes = new List<string>();
+            return exclusive;
         }
     }
 
