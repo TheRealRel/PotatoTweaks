@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.23
+- Station timers: the fermenter shows "Ready in" again. Since a game update it showed no time left.
+
 ## 1.5.22
 - Works with Epic Loot 0.16.0. With it, bounties stopped spreading out across the map and shardstones stopped ignoring effect clashes, with two red lines in the log at startup. Both work again.
 

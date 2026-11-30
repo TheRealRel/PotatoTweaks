@@ -88,7 +88,9 @@ namespace PotatoTweaks
             {
                 var view = FermenterView(__instance);
                 if (!Plugin.StationTimersEnabled.Value || !view || !view.IsValid() || !HasRoof(__instance) || Exposed(__instance)) return;
-                if (view.GetZDO().GetString(ZDOVars.s_content, "") == "") return;
+                // Valheim 1.0 keeps what's inside as the item's name hash (a number); before that it was the name itself.
+                var zdo = view.GetZDO();
+                if (zdo.GetInt(ZDOVars.s_content) == 0 && zdo.GetString(ZDOVars.s_content, "") == "") return;
                 double time = FermentTime(__instance);
                 if (time < 0 || time >= __instance.m_fermentationDuration) return;
                 __result = Insert(__result, "Ready in " + Time(__instance.m_fermentationDuration - time));
